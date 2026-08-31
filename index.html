@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rental Res Mapping</title>
+  <link rel="preconnect" href="https://unpkg.com">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <style>
+    :root { --ink: #16343a; --muted: #60747a; --line: #c9d6d4; --paper: #f4f7f5; --panel: #ffffff; --teal: #006d77; --teal-dark: #004e56; --gold: #e6a823; --red: #c43b32; }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--paper); font-family: Georgia, "Times New Roman", serif; }
+    button, input { font: inherit; }
+    .app { min-height: 100vh; display: grid; grid-template-columns: minmax(300px, 390px) 1fr; }
+    .sidebar { background: var(--panel); border-right: 1px solid var(--line); padding: 28px; overflow: auto; z-index: 2; }
+    .eyebrow { margin: 0 0 5px; color: var(--teal); font: 700 12px/1.2 Arial, sans-serif; letter-spacing: 1.4px; text-transform: uppercase; }
+    h1 { margin: 0; font-size: 30px; line-height: 1.05; font-weight: 700; }
+    .subhead { margin: 9px 0 25px; color: var(--muted); font: 14px/1.45 Arial, sans-serif; }
+    form { display: grid; gap: 18px; }
+    .date-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    label { display: grid; gap: 6px; color: var(--muted); font: 700 12px/1.2 Arial, sans-serif; letter-spacing: .5px; text-transform: uppercase; }
+    input { width: 100%; min-height: 41px; padding: 8px 10px; color: var(--ink); border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+    input:focus { outline: 3px solid #b7dcda; border-color: var(--teal); }
+    .checkbox { display: flex; align-items: center; gap: 9px; color: var(--ink); font: 13px/1.3 Arial, sans-serif; }
+    .checkbox input { width: 17px; min-height: 17px; margin: 0; accent-color: var(--teal); }
+    .mode { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+    .mode button { min-height: 41px; padding: 7px 5px; color: var(--teal-dark); border: 0; border-right: 1px solid var(--line); background: #fff; cursor: pointer; font: 700 12px/1.1 Arial, sans-serif; }
+    .mode button:last-child { border-right: 0; }
+    .mode button[aria-pressed="true"] { color: #fff; background: var(--teal); }
+    .load { min-height: 44px; color: #fff; border: 0; border-radius: 4px; background: var(--teal); cursor: pointer; font: 700 14px Arial, sans-serif; }
+    .load:hover { background: var(--teal-dark); }
+    .load:disabled { cursor: wait; opacity: .7; }
+    .summary { margin-top: 28px; padding-top: 21px; border-top: 1px solid var(--line); }
+    .summary h2 { margin: 0 0 13px; font-size: 19px; }
+    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+    .stat { min-height: 73px; padding: 10px; border: 1px solid var(--line); border-radius: 4px; background: #fbfcfb; }
+    .stat b { display: block; font: 700 23px/1 Arial, sans-serif; }
+    .stat span { display: block; margin-top: 6px; color: var(--muted); font: 11px/1.2 Arial, sans-serif; }
+    .notice { min-height: 20px; margin: 16px 0 0; color: var(--muted); font: 13px/1.35 Arial, sans-serif; }
+    .notice.error { color: var(--red); }
+    #map { min-height: 100vh; background: #dce9e4; }
+    .map-popup { font: 13px/1.4 Arial, sans-serif; }
+    .map-popup b { color: var(--teal-dark); }
+    @media (max-width: 720px) { .app { display: block; } .sidebar { border-right: 0; border-bottom: 1px solid var(--line); padding: 20px; } #map { min-height: 62vh; } }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <aside class="sidebar">
+      <p class="eyebrow">Angeles Rentals</p>
+      <h1>Rental Res Mapping</h1>
+      <p class="subhead">Olympic Peninsula service footprint</p>
+      <form id="filters">
+        <div class="date-row">
+          <label>Start date <input id="start" type="date" value="2025-01-01" required></label>
+          <label>End date <input id="end" type="date" value="2025-12-31" required></label>
+        </div>
+        <div>
+          <label>Map locations</label>
+          <div class="mode" role="group" aria-label="Map location selection">
+            <button type="button" data-mode="delivery" aria-pressed="false">Delivery</button>
+            <button type="button" data-mode="customer" aria-pressed="false">Customer<br>address</button>
+            <button type="button" data-mode="both" aria-pressed="true">Both</button>
+          </div>
+        </div>
+        <label class="checkbox"><input id="local-zip-only" type="checkbox" checked> Only include ZIP codes starting with 983</label>
+        <button class="load" type="submit">Load Reservations</button>
+      </form>
+      <section class="summary" aria-live="polite">
+        <h2>Map Summary</h2>
+        <div class="stats">
+          <div class="stat"><b id="records">0</b><span>Mapped reservations</span></div>
+          <div class="stat"><b id="deliveries">0</b><span>Delivery reservations</span></div>
+          <div class="stat"><b id="cities">0</b><span>Cities served</span></div>
+          <div class="stat"><b id="excluded">0</b><span>Not mapped</span></div>
+        </div>
+        <p id="notice" class="notice">Choose a date range to begin.</p>
+      </section>
+    </aside>
+    <div id="map" aria-label="Reservation location map"></div>
+  </main>
+  <script>
+    const endpoint = "/api/reservations?start={start}&end={end}";
+    const olympicPeninsula = [[47.65, -124.92], [48.32, -122.75]];
+    const map = L.map("map", { zoomControl: false }).fitBounds(olympicPeninsula);
+    L.control.zoom({ position: "bottomright" }).addTo(map);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap contributors" }).addTo(map);
+    const points = L.layerGroup().addTo(map);
+    const form = document.querySelector("#filters");
+    const notice = document.querySelector("#notice");
+    let mode = "both";
+
+    function clean(value) { return String(value || "").trim(); }
+    function cityState(value) { const [city, state] = clean(value).split(",", 2); return [clean(city), clean(state)]; }
+    function isPoBox(value) { return /\bP(?:\.|\s)*O(?:\.|\s)*BOX\b/i.test(value); }
+    function coordinates(value) { const match = clean(value).match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/); return match ? [Number(match[1]), Number(match[2])] : null; }
+    function cacheKey(location) { return (location.query || location.latLng.join(",")).replace(/\s+/g, " ").trim().toUpperCase(); }
+
+    function locationFor(record) {
+      const delivery = Boolean(record.is_delivery);
+      const source = mode === "delivery" ? "delivery" : mode === "customer" ? "customer" : delivery ? "delivery" : "customer";
+      if (mode === "delivery" && !delivery) return null;
+      const address = clean(record[`${source}_address_1`]);
+      const [city, state] = cityState(record[`${source}_city`]);
+      const zip = clean(record[`${source}_zip`]);
+      if (!address || isPoBox(address)) return null;
+      if (document.querySelector("#local-zip-only").checked && !zip.startsWith("983")) return null;
+      const latLng = coordinates(address);
+      if (latLng) return { latLng, address: "Coordinates supplied", city, state, zip, source, delivery, contractNumber: clean(record.contract_number) };
+      if (!city) return null;
+      return { query: [address, city, state, zip].filter(Boolean).join(", "), address, city, state, zip, source, delivery, contractNumber: clean(record.contract_number) };
+    }
+
+    function setStats(mapped, allRecords, deliveryCount, citySet) {
+      document.querySelector("#records").textContent = mapped;
+      document.querySelector("#deliveries").textContent = deliveryCount;
+      document.querySelector("#cities").textContent = citySet.size;
+      document.querySelector("#excluded").textContent = allRecords - mapped;
+    }
+
+    async function geocode(location) {
+      if (location.latLng) return { latLng: location.latLng, cached: true };
+      const key = cacheKey(location);
+      const response = await fetch(`/api/geocode?q=${encodeURIComponent(key)}`);
+      if (!response.ok) return { latLng: null, cached: false };
+      const matches = await response.json();
+      const latLng = matches[0] ? [Number(matches[0].lat), Number(matches[0].lon)] : null;
+      return { latLng, cached: response.headers.get("X-Cache") === "HIT" };
+    }
+
+    function delay(milliseconds) { return new Promise(resolve => setTimeout(resolve, milliseconds)); }
+
+    async function geocodeLocations(locations) {
+      const results = new Map();
+      const uniqueLocations = new Map(locations.map(location => [cacheKey(location), location]));
+      let processed = 0;
+      for (const [key, location] of uniqueLocations) {
+        processed++;
+        notice.textContent = `Locating ${processed} of ${uniqueLocations.size} unique addresses...`;
+        const result = await geocode(location);
+        results.set(key, result.latLng);
+        if (!result.cached && processed < uniqueLocations.size) await delay(1100);
+      }
+      return locations.map(location => ({ location, latLng: results.get(cacheKey(location)) }));
+    }
+
+    async function loadReservations(event) {
+      event.preventDefault();
+      const start = document.querySelector("#start").value;
+      const end = document.querySelector("#end").value;
+      if (start > end) { notice.textContent = "The start date must not be after the end date."; notice.className = "notice error"; return; }
+      const button = document.querySelector(".load");
+      button.disabled = true; button.textContent = "Loading..."; notice.className = "notice"; notice.textContent = "Retrieving reservations..."; points.clearLayers();
+      try {
+        const response = await fetch(endpoint.replace("{start}", start).replace("{end}", end));
+        if (!response.ok) throw new Error(`PoR returned ${response.status}`);
+        const records = await response.json();
+        const locations = records.filter(record => !/TEST \(NO RENTAL\)/i.test(clean(record.customer_name))).map(locationFor).filter(Boolean);
+        const geocoded = await geocodeLocations(locations);
+        const mapped = geocoded.filter(item => item.latLng);
+        const citySet = new Set();
+        let deliveryCount = 0;
+        mapped.forEach(({ location, latLng }) => {
+          if (location.city) citySet.add(location.city.toUpperCase());
+          if (location.delivery) deliveryCount++;
+          const label = location.delivery ? "Delivery" : "Rental pickup";
+          const marker = L.circleMarker(latLng, { radius: 6, weight: 2, color: "#fff", fillColor: location.delivery ? "#c43b32" : "#006d77", fillOpacity: .88 });
+          marker.bindPopup(`<div class="map-popup"><b>${label}</b><br>${location.address}<br>${[location.city, location.state, location.zip].filter(Boolean).join(" ")}<br>Contract ${location.contractNumber}</div>`);
+          marker.addTo(points);
+        });
+        setStats(mapped.length, records.length, deliveryCount, citySet);
+        if (mapped.length) map.fitBounds(L.featureGroup(points.getLayers()).getBounds().pad(.08));
+        notice.textContent = `${mapped.length} locations loaded from ${records.length} reservations.`;
+      } catch (error) {
+        notice.textContent = `Could not load PoR data: ${error.message}`; notice.className = "notice error";
+      } finally { button.disabled = false; button.textContent = "Load Reservations"; }
+    }
+
+    document.querySelectorAll("[data-mode]").forEach(button => button.addEventListener("click", () => {
+      mode = button.dataset.mode;
+      document.querySelectorAll("[data-mode]").forEach(item => item.setAttribute("aria-pressed", String(item === button)));
+    }));
+    form.addEventListener("submit", loadReservations);
+  </script>
+</body>
+</html>
